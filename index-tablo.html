@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Staj Yapılan Yerler Haritası – GTÜ Harita Mühendisliği</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
+<style>
+  :root { --kamu:#2f6fd6; --ozel:#ec7a1c; --ana:#1f3c88; --kenar:#e3e6ee; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; font-family:"Segoe UI",Roboto,Arial,sans-serif; font-size:14px; color:#222; }
+  #app { display:flex; height:100%; }
+  #panel { width: 450px;px; min-width:340px; display:flex; flex-direction:column; border-right:1px solid var(--kenar); background:#fff; z-index:1000; }
+  #panel header { position:relative; background:var(--ana); color:#fff; min-height:68px; padding:12px 84px 12px 14px; }
+  #panel header img { position:absolute; right:14px; top:50%; transform:translateY(-50%); width:56px; height:56px; border-radius:8px; }
+  #panel header h1 { font-size:16px; margin:0; }
+  #panel header small { opacity:.8; }
+  #filtreler { padding:10px 14px; border-bottom:1px solid var(--kenar); overflow-y:auto; flex:1; min-height:0; }
+  .grup { margin-bottom:10px; }
+  .grup > label.baslik { display:block; font-weight:600; font-size:12px; text-transform:uppercase; color:#555; margin-bottom:4px; }
+  input[type=search], select { width:100%; padding:7px 8px; border:1px solid #ccd; border-radius:6px; font-size:14px; }
+  .cipler { display:flex; flex-wrap:wrap; gap:5px; }
+  .cip { border:1px solid #ccd; border-radius:14px; padding:3px 10px; cursor:pointer; user-select:none; background:#f6f7fb; font-size:13px; }
+  .cip.aktif { background:var(--ana); color:#fff; border-color:var(--ana); }
+  .cip.kamu.aktif { background:var(--kamu); border-color:var(--kamu); }
+  .cip.ozel.aktif { background:var(--ozel); border-color:var(--ozel); }
+  .cip .n { opacity:.7; font-size:11px; margin-left:3px; }
+  #ozet { padding:16px 14px; background:#f6f7fb; display:flex; align-items:center; gap:18px; }
+  #pasta { position:relative; flex:none; width:150px; height:150px; border-radius:50%; }
+  #pasta span { position:absolute; transform:translate(-50%,-50%); color:#fff; font-weight:700; text-shadow:0 1px 2px rgba(0,0,0,.6); }
+  #ozetYer { font-size:16px; font-weight:700; color:var(--ana); margin-bottom:6px; }
+  #oran { line-height:1.9; }
+  .butonlar { display:flex; gap:6px; }
+  button { border:1px solid #ccd; background:#fff; border-radius:6px; padding:5px 10px; cursor:pointer; font-size:13px; }
+  button:hover { background:#eef1f8; }
+  .rozet { display:inline-block; font-size:11px; padding:0 6px; border-radius:8px; color:#fff; margin-right:4px; }
+  .rozet.Kamu { background:var(--kamu); } .rozet.Özel { background:var(--ozel); }
+  #harita { flex:1; }
+  .popup h3 { margin:0 0 4px; font-size:14px; }
+  .popup td { padding:1px 6px 1px 0; vertical-align:top; font-size:12px; }
+  .popup td:first-child { color:#777; white-space:nowrap; }
+  #ac { display:none; }
+  @media (max-width:760px) {
+    #panel { position:absolute; left:0; top:0; bottom:0; transform:translateX(-100%); transition:transform .2s; width:88%; min-width:0; box-shadow:2px 0 12px rgba(0,0,0,.2); }
+    #panel.acik { transform:none; }
+    #ac { display:block; position:absolute; top:10px; left:54px; z-index:1100; background:var(--ana); color:#fff; border:none; padding:8px 12px; box-shadow:0 1px 5px rgba(0,0,0,.3); }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="panel">
+    <header>
+      <h1>Staj Yapılan Yerler</h1>
+      <small>GTÜ Harita Mühendisliği · <span id="yilAralik"></span></small>
+      <img src="logo.jpg" alt="GTÜ Geomatics logosu">
+    </header>
+    <div id="filtreler">
+      <div class="grup">
+        <label class="baslik" for="ara">Ara</label>
+        <input type="search" id="ara" placeholder="Kurum, il, ilçe, adres…">
+      </div>
+      <div class="grup"><label class="baslik">Yıl</label><div class="cipler" id="fYil"></div></div>
+      <div class="grup"><label class="baslik">Kurum Türü</label><div class="cipler" id="fTur"></div></div>
+      <div class="grup"><label class="baslik">Çalışma Alanı</label><div class="cipler" id="fAlan"></div></div>
+      <div class="grup">
+        <label class="baslik" for="fIl">İl</label>
+        <select id="fIl"><option value="">Tüm iller</option></select>
+      </div>
+      <div class="grup" id="ilceGrup" hidden>
+        <label class="baslik" for="fIlce">İlçe</label>
+        <select id="fIlce"></select>
+      </div>
+      <div class="butonlar">
+        <button id="sifirla">Filtreleri sıfırla</button>
+        <button id="csv">CSV indir</button>
+      </div>
+    </div>
+    <div id="ozet">
+      <div id="pasta"></div>
+      <div>
+        <div id="ozetYer"></div>
+        <div id="oran"></div>
+      </div>
+    </div>
+  </aside>
+  <button id="ac">☰ Filtreler</button>
+  <div id="harita"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="stajlar.js"></script>
+<script type="module">
+// ---- Veri: Google E-Tablolar ----
+// Dosya > Paylaş > Web'de yayınla > Sayfa1 + CSV bağlantısı. Okunamazsa stajlar.js kullanılır.
+const TABLO = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTCV4aS7M6MxgxPMrSqPYc5f2-M_v83VM3QizBull1zSmPPGuaPa-s-Gt00BgI5rG7EUGvDDVanKe7q/pub?gid=1194813458&single=true&output=csv';
+const BASLIKLAR = ['Kurumun/Firmanın Adı','İL','İLÇE','Kurumun Türü','Kurumun Adresi','Kurumun Telefonu','Kurumun E-posta Adresi','Çalışma Alanı','Enlem','Boylam','Yıl'];
+const bosluk = s => s.replace(/\s+/g,' ').trim();
+const norm = s => s.toLocaleLowerCase('tr').normalize('NFKD').replace(/\p{M}/gu,'').replace(/ı/g,'i').replace(/[^a-z0-9]/g,'');
+const baslik = s => bosluk(s).split(' ').map(w => w.slice(0,1).toLocaleUpperCase('tr') + w.slice(1).toLocaleLowerCase('tr')).join(' ');
+const sayiOku = s => s.trim() === '' ? NaN : Number(s.trim().replace(',','.'));
+function csvOku(metin) {
+  const satirlar = []; let satir = [], h = '', tirnak = false;
+  for (let i = 0; i < metin.length; i++) {
+    const c = metin[i];
+    if (tirnak) {
+      if (c !== '"') h += c;
+      else if (metin[i+1] === '"') { h += '"'; i++; }
+      else tirnak = false;
+    }
+    else if (c === '"') tirnak = true;
+    else if (c === ',') { satir.push(h); h = ''; }
+    else if (c === '\n') { satir.push(h); satirlar.push(satir); satir = []; h = ''; }
+    else if (c !== '\r') h += c;
+  }
+  satir.push(h); satirlar.push(satir);
+  return satirlar;
+}
+const atlanan = [];
+function tablodanVeri(metin) {
+  const [ilk, ...satirlar] = csvOku(metin);
+  if (BASLIKLAR.some((b,k) => (ilk[k]||'').trim() !== b)) throw new Error('Tablonun sütun başlıkları değişmiş');
+  const kurumlar = new Map();
+  satirlar.forEach((r,i) => {
+    if (!r.some(h => h.trim())) return;
+    const [ad, il, ilce, turHam, adres, tel, eposta, alan, enlem, boylam, yilHam] = BASLIKLAR.map((_,k) => r[k] || '');
+    const tur = baslik(turHam), lat = sayiOku(enlem), lon = sayiOku(boylam), yil = sayiOku(yilHam);
+    const eksik = [];
+    if (!ad.trim()) eksik.push('ad boş');
+    if (!il.trim()) eksik.push('il boş');
+    if (tur !== 'Kamu' && tur !== 'Özel') eksik.push('tür Kamu/Özel değil');
+    if (!(lat > 35 && lat < 43 && lon > 25 && lon < 45.5)) eksik.push('koordinat boş veya Türkiye dışında');
+    if (!Number.isInteger(yil) || yil < 2000 || yil > 2100) eksik.push('yıl boş veya hatalı');
+    if (eksik.length) { atlanan.push(`Satır ${i+2}: ${ad} → ${eksik.join(', ')}`); return; }
+    const anahtar = [norm(ad), lat.toFixed(3), lon.toFixed(3)].join('|');
+    const k = kurumlar.get(anahtar);
+    if (k) { if (!k.yillar.includes(yil)) k.yillar.push(yil); k.yillar.sort(); k.sayi++; return; }
+    kurumlar.set(anahtar, { ad:bosluk(ad), il:baslik(il), ilce:baslik(ilce), tur, adres:bosluk(adres), tel:tel.trim(), eposta:eposta.trim(),
+      alan:alan.trim() || 'Belirtilmemiş', lat, lon, yillar:[yil], sayi:1 });
+  });
+  if (!kurumlar.size) throw new Error('Tabloda geçerli satır yok');
+  return [...kurumlar.values()];
+}
+async function veriYukle() {
+  if (!TABLO) return window.STAJLAR || [];
+  try {
+    const y = await fetch(TABLO, { signal: AbortSignal.timeout(10000) });
+    if (!y.ok) throw new Error('HTTP ' + y.status);
+    return tablodanVeri(await y.text());
+  } catch (e) {
+    console.error('Tablo okunamadı:', e);
+    document.getElementById('yilAralik').insertAdjacentHTML('afterend', '<br>⚠ Güncel tablo okunamadı, eski veri gösteriliyor');
+    return window.STAJLAR || [];
+  }
+}
+const VERI = await veriYukle();
+const tumYillar = VERI.flatMap(d => d.yillar);
+document.getElementById('yilAralik').textContent = `${Math.min(...tumYillar)}–${Math.max(...tumYillar)}`;
+// Adresin sonuna ?kontrol eklenirse haritaya girmeyen satırlar nedenleriyle listelenir.
+if (new URLSearchParams(location.search).has('kontrol')) alert(`Haritaya girmeyen satır: ${atlanan.length}\n\n${atlanan.join('\n')}`);
+const trSort = (a,b) => a.localeCompare(b,'tr');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const kucuk = s => String(s||'').toLocaleLowerCase('tr');
+
+// ---- Harita ----
+const TURKIYE = [[35.8, 25.6], [42.2, 44.9]];   // açılışta tüm Türkiye görünsün
+const map = L.map('harita', { zoomControl:true }).fitBounds(TURKIYE);
+// Altlık seçimi: sitede (http/https) OpenStreetMap, dosyadan (file://) açılınca Esri.
+// OSM sunucusu Referer bilgisi olmayan (file://) istekleri engelliyor.
+const esri = ad => L.tileLayer(`https://server.arcgisonline.com/ArcGIS/rest/services/${ad}/MapServer/tile/{z}/{y}/{x}`, { maxZoom:19, attribution:'Tiles &copy; Esri' });
+const sitede = location.protocol.startsWith('http');
+const katmanlar = {};
+if (sitede) katmanlar['OpenStreetMap'] = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> katkıcıları' });
+katmanlar['Sokak (Esri)'] = esri('World_Street_Map');
+katmanlar['Topoğrafik'] = esri('World_Topo_Map');
+katmanlar['Uydu'] = esri('World_Imagery');
+Object.values(katmanlar)[0].addTo(map);
+L.control.layers(katmanlar).addTo(map);
+const kume = L.markerClusterGroup({ showCoverageOnHover:false, maxClusterRadius:45 });
+map.addLayer(kume);
+
+function ikon(tur) {
+  const renk = tur === 'Kamu' ? '#2f6fd6' : '#ec7a1c';
+  return L.divIcon({ className:'', iconSize:[22,30], iconAnchor:[11,30], popupAnchor:[0,-26],
+    html:`<svg width="22" height="30" viewBox="0 0 22 30"><path d="M11 0C5 0 0 4.8 0 10.8 0 18.9 11 30 11 30s11-11.1 11-19.2C22 4.8 17 0 11 0z" fill="${renk}" stroke="#fff" stroke-width="1.5"/><circle cx="11" cy="11" r="4" fill="#fff"/></svg>` });
+}
+function popupHtml(d) {
+  const satir = (k,v) => v ? `<tr><td>${k}</td><td>${v}</td></tr>` : '';
+  const tel = d.tel ? d.tel.split('/').map(t => `<a href="tel:${t.replace(/[^0-9+]/g,'')}">${esc(t.trim())}</a>`).join(' / ') : '';
+  const mail = d.eposta ? d.eposta.split('/').map(m => `<a href="mailto:${esc(m.trim())}">${esc(m.trim())}</a>`).join(' / ') : '';
+  return `<div class="popup"><h3>${esc(d.ad)}</h3><span class="rozet ${d.tur}">${d.tur}</span>
+    <table>${satir('Konum', esc(d.ilce + ' / ' + d.il))}${satir('Adres', esc(d.adres))}${satir('Telefon', tel)}
+    ${satir('E-posta', mail)}${satir('Alan', esc(d.alan))}${satir('Yıllar', d.yillar.join(', '))}</table>
+    <a target="_blank" href="https://www.google.com/maps/dir/?api=1&destination=${d.lat},${d.lon}">Yol tarifi ↗</a></div>`;
+}
+VERI.forEach(d => { d.marker = L.marker([d.lat, d.lon], { icon: ikon(d.tur), title: d.ad }).bindPopup(popupHtml(d)); });
+
+// ---- Filtreler ----
+const say = f => VERI.reduce((m,d) => { [].concat(f(d)).forEach(k => m[k]=(m[k]||0)+1); return m; }, {});
+const yillar = Object.keys(say(d=>d.yillar)).sort();
+const turler = ['Kamu','Özel'];
+const alanSay = say(d=>d.alan);
+const alanlar = Object.keys(alanSay).filter(a => a !== 'Belirtilmemiş').sort((a,b)=>alanSay[b]-alanSay[a]);
+const iller = Object.keys(say(d=>d.il)).sort(trSort);
+
+const secim = { yil:new Set(), tur:new Set(), alan:new Set() };   // boş küme = hepsi
+function cipler(kutuId, degerler, anahtar, sayac, sinif) {
+  const kutu = document.getElementById(kutuId);
+  degerler.forEach(v => {
+    const c = document.createElement('span');
+    c.className = 'cip ' + (sinif ? sinif(v) : '');
+    c.innerHTML = `${esc(v)}<span class="n">${sayac[v]||0}</span>`;
+    c.onclick = () => { secim[anahtar].has(v) ? secim[anahtar].delete(v) : secim[anahtar].add(v); c.classList.toggle('aktif'); uygula(); };
+    kutu.appendChild(c);
+  });
+}
+cipler('fYil', yillar, 'yil', say(d=>d.yillar.map(String)));
+cipler('fTur', turler, 'tur', say(d=>d.tur), v => v==='Kamu'?'kamu':'ozel');
+cipler('fAlan', alanlar, 'alan', alanSay);
+const ilSec = document.getElementById('fIl');
+const ilSay = say(d=>d.il);
+iller.forEach(il => ilSec.add(new Option(`${il} (${ilSay[il]})`, il)));
+const ilceSec = document.getElementById('fIlce');
+function ilceDoldur() {
+  const il = ilSec.value, m = {};
+  VERI.forEach(d => { if (d.il === il && d.ilce) m[d.ilce] = (m[d.ilce]||0)+1; });
+  ilceSec.replaceChildren(new Option('Tüm ilçeler', ''), ...Object.keys(m).sort(trSort).map(i => new Option(`${i} (${m[i]})`, i)));
+  document.getElementById('ilceGrup').hidden = !il;
+}
+
+let sonuc = [];
+function uygula(sigdir=false) {
+  const q = kucuk(document.getElementById('ara').value.trim());
+  const il = ilSec.value;
+  sonuc = VERI.filter(d =>
+    (!secim.yil.size || d.yillar.some(y => secim.yil.has(String(y)))) &&
+    (!secim.tur.size || secim.tur.has(d.tur)) &&
+    (!secim.alan.size || secim.alan.has(d.alan)) &&
+    (!il || d.il === il) &&
+    (!ilceSec.value || d.ilce === ilceSec.value) &&
+    (!q || kucuk(d.ad+' '+d.il+' '+d.ilce+' '+d.adres).includes(q))
+  ).sort((a,b) => trSort(a.ad,b.ad));
+
+  kume.clearLayers();
+  kume.addLayers(sonuc.map(d => d.marker));
+
+  const k = sonuc.filter(d=>d.tur==='Kamu').length, o = sonuc.length - k, t = sonuc.length || 1;
+  document.getElementById('pasta').style.background = sonuc.length ? `conic-gradient(var(--kamu) ${k/t*100}%, var(--ozel) 0)` : '#ddd';
+  // Dilim ortasına yüzde yaz (sığmayan %6 altı dilimler hariç; tek dilimse merkeze)
+  const dilim = (n, orta) => { const p = n/t*100, r = p === 100 ? 0 : 47, a = orta*2*Math.PI;
+    return p < 6 ? '' : `<span style="left:${75+r*Math.sin(a)}px;top:${75-r*Math.cos(a)}px">%${Math.round(p)}</span>`; };
+  document.getElementById('pasta').innerHTML = dilim(k, k/t/2) + dilim(o, (k+o/2)/t);
+  document.getElementById('ozetYer').textContent = !il ? 'Tüm Türkiye' : ilceSec.value ? `${il} / ${ilceSec.value}` : il;
+  document.getElementById('oran').innerHTML = sonuc.length ? `<span class="rozet Kamu">Kamu</span>${k} (%${Math.round(k/t*100)})<br><span class="rozet Özel">Özel</span>${o} (%${Math.round(o/t*100)})<br>Toplam ${sonuc.length} kurum` : 'Sonuç yok';
+  if (sigdir && sonuc.length) map.fitBounds(L.latLngBounds(sonuc.map(d=>[d.lat,d.lon])).pad(0.1), { maxZoom: 12 });
+}
+
+let zaman;
+document.getElementById('ara').oninput = () => { clearTimeout(zaman); zaman = setTimeout(uygula, 200); };
+ilSec.onchange = () => { ilceDoldur(); uygula(true); };
+ilceSec.onchange = () => uygula(true);
+document.getElementById('sifirla').onclick = () => {
+  Object.values(secim).forEach(s => s.clear());
+  document.querySelectorAll('.cip.aktif').forEach(c => c.classList.remove('aktif'));
+  document.getElementById('ara').value = ''; ilSec.value = ''; ilceDoldur();
+  uygula(); map.fitBounds(TURKIYE);
+};
+document.getElementById('csv').onclick = () => {
+  const alanlarCsv = ['ad','tur','il','ilce','adres','tel','eposta','alan','yillar','lat','lon'];
+  const q = v => '"' + String(Array.isArray(v) ? v.join(' ') : v ?? '').replace(/"/g,'""') + '"';
+  const csv = '\ufeff' + alanlarCsv.join(';') + '\n' + sonuc.map(d => alanlarCsv.map(a => q(d[a])).join(';')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], { type:'text/csv;charset=utf-8' }));
+  a.download = 'staj_yerleri.csv'; a.click();
+};
+document.getElementById('ac').onclick = () => document.getElementById('panel').classList.toggle('acik');
+uygula();
+</script>
+</body>
+</html>
